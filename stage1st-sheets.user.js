@@ -329,11 +329,16 @@
     const rows = [];
 
     posts.forEach((post, i) => {
-      const floor = textOf(post.querySelector('td.plc .pi a > em')) ||
-        textOf(post.querySelector('td.plc .pi a em')) ||
-        String(i + 1) + '#';
+      const floorText = textOf(post.querySelector('td.plc .pi a > em')) ||
+        textOf(post.querySelector('td.plc .pi a em'));
+      const floor = i === 0
+        ? '楼主'
+        : floorText
+          ? (/^\d+$/.test(floorText) ? floorText + '#' : floorText)
+          : String(i + 1) + '#';
       const author = textOf(post.querySelector('.authi .xw1')) || textOf(post.querySelector('.pls .xw1'));
-      const time = textOf(post.querySelector('.authi em')) || textOf(post.querySelector('em[id^="authorposton"]'));
+      const time = (textOf(post.querySelector('.authi em')) || textOf(post.querySelector('em[id^="authorposton"]')))
+        .replace(/^发表于\s*/, '');
       const body = post.querySelector('td.t_f') || post.querySelector('[id^="postmessage_"]');
       rows.push({
         id: post.id || 'post-' + i,
