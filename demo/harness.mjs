@@ -36,5 +36,13 @@ for (const page of ['forum.html', 'thread.html']) {
 for (const name of threadFiles) {
   await writeFile(join(out, name), thread);
 }
+
+// A challenge page and a forum page whose first thread points at it, so the
+// WAF-refusal path can be exercised offline.
+await writeFile(join(out, 'challenge.html'), await patched('challenge.html'));
+await writeFile(join(out, 'thread-999999-1-1.html'), await patched('challenge.html'));
+const wafForum = (await readFile(join(here, 'forum.html'), 'utf8'))
+  .replace(/(<a href=")thread-\d+-\d+-\d+(\.html" class="s xst">[^<]*墨水屏)/, '$1thread-999999-1-1$2');
+await writeFile(join(out, 'forum-waf.html'), wafForum.replace('</body>', `${inline}</body>`));
 await copyFile(join(here, 'forum.html'), join(out, 'plain-forum.html'));
 console.log('built', out);

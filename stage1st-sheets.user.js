@@ -71,6 +71,7 @@
   }
 
   if (document.getElementById('s1s-app') || !document.body) return;
+  if (isChallenge(document)) return;
 
   // ---------------------------------------------------------------------------
   // Workbook data. Derived cells are always computed from their inputs.
@@ -244,6 +245,17 @@
     } catch {
       return href;
     }
+  }
+
+  // The site sits behind a bot challenge. The script never solves or fakes it:
+  // it leaves the challenge page alone and refuses to read one as forum data.
+  function isChallenge(doc) {
+    const title = (doc.querySelector('title') || {}).textContent || '';
+    if (/验证|Verification|Just a moment/i.test(title)) return true;
+    if (!doc.body) return false;
+    const probe = doc.body.cloneNode(true);
+    probe.querySelectorAll('script, style, noscript, template').forEach((node) => node.remove());
+    return /滑动验证|请完成以下操作|按住滑块|Request ID/.test(probe.textContent || '');
   }
 
   function flattenBody(node) {
@@ -1044,6 +1056,10 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
       if (!response.ok) throw new Error('HTTP ' + response.status);
       const html = await response.text();
       const doc = new DOMParser().parseFromString(html, 'text/html');
+      if (isChallenge(doc)) {
+        setBaseStatus('站点要求人机验证，请打开该链接完成验证后重试');
+        return;
+      }
 
       if (row.hrefKind === 'next') {
         const page = pageNumber(url.href);
