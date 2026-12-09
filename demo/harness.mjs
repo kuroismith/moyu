@@ -44,5 +44,14 @@ await writeFile(join(out, 'thread-999999-1-1.html'), await patched('challenge.ht
 const wafForum = (await readFile(join(here, 'forum.html'), 'utf8'))
   .replace(/(<a href=")thread-\d+-\d+-\d+(\.html" class="s xst">[^<]*墨水屏)/, '$1thread-999999-1-1$2');
 await writeFile(join(out, 'forum-waf.html'), wafForum.replace('</body>', `${inline}</body>`));
+
+// A thread whose subject contains 验证 must still mount and open normally.
+const titleThread = (await readFile(join(here, 'thread.html'), 'utf8'))
+  .replace(/<title>.*?<\/title>/, '<title>谷歌验证码收不到怎么办 - 综合灌水区 - Stage1st</title>')
+  .replace(/id="thread_subject">[^<]*/, 'id="thread_subject">谷歌验证码收不到怎么办');
+const titleForum = (await readFile(join(here, 'forum.html'), 'utf8'))
+  .replace(/(<a href=")thread-\d+-\d+-\d+(\.html" class="s xst">[^<]*墨水屏)/, '$1thread-888888-1-1$2');
+await writeFile(join(out, 'thread-888888-1-1.html'), titleThread.replace('</body>', `${inline}</body>`));
+await writeFile(join(out, 'forum-title.html'), titleForum.replace('</body>', `${inline}</body>`));
 await copyFile(join(here, 'forum.html'), join(out, 'plain-forum.html'));
 console.log('built', out);

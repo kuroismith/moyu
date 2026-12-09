@@ -18,6 +18,7 @@
   const DOC_TITLE = FILE_NAME + ' - Excel';
   const FAVICON = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="1" y="1" width="30" height="30" rx="6" fill="#107c41"/><path d="M9 9L23 23M23 9L9 23" stroke="#fff" stroke-width="4" stroke-linecap="round"/></svg>');
   const MAX_DISPLAY = 300;
+  const CHALLENGE_TITLE = /^(滑动验证页面|验证页面|Verification|Just a moment\.{0,3}|Security Check|安全验证)$/i;
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const nfMoney = new Intl.NumberFormat('zh-CN', {
@@ -247,15 +248,16 @@
     }
   }
 
-  // The site sits behind a bot challenge. The script never solves or fakes it:
-  // it leaves the challenge page alone and refuses to read one as forum data.
+  // A visible marker beats a loose title match: thread titles embed the
+  // subject, so `/验证/` alone would reject "谷歌验证码收不到".
   function isChallenge(doc) {
-    const title = (doc.querySelector('title') || {}).textContent || '';
-    if (/验证|Verification|Just a moment/i.test(title)) return true;
+    const title = ((doc.querySelector('title') || {}).textContent || '').trim();
+    if (CHALLENGE_TITLE.test(title)) return true;
     if (!doc.body) return false;
     const probe = doc.body.cloneNode(true);
     probe.querySelectorAll('script, style, noscript, template').forEach((node) => node.remove());
-    return /滑动验证|请完成以下操作|按住滑块|Request ID/.test(probe.textContent || '');
+    const text = (probe.textContent || '').replace(/\s+/g, '');
+    return /RequestID[:：]/.test(text) && /验证您是真人|请按住滑块|滑动验证/.test(text);
   }
 
   function flattenBody(node) {
