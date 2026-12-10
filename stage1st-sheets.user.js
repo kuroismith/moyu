@@ -297,8 +297,14 @@
 
   async function fetchDoc(url) {
     const response = await fetch(url, { credentials: 'include' });
+    const html = await response.text();
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    // The WAF serves its challenge with a 4xx status, so the body has to be
+    // recognised before the status turns a solvable challenge into a load
+    // failure.
+    if (isChallenge(doc)) return doc;
     if (!response.ok) throw new Error('HTTP ' + response.status);
-    return new DOMParser().parseFromString(await response.text(), 'text/html');
+    return doc;
   }
 
   // A visible marker beats a loose title match: thread titles embed the
@@ -1390,6 +1396,14 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
     flashStatus(state.wrap ? '单元格已展开，显示全文' : '已恢复紧凑单元格', 1400);
   }
 
+  // A challenge only clears as a real document: the slider sets the WAF cookie
+  // and the page then redirects to the URL that was asked for. Fetching would
+  // only hit the challenge again, so give the URL back to the browser.
+  function openChallenge(url) {
+    setBaseStatus('站点要求人机验证，正在打开验证页…');
+    location.assign(url);
+  }
+
   async function follow(row) {
     if (!row || !row.href) return;
 
@@ -1407,7 +1421,7 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
     try {
       const doc = await fetchDoc(url.href);
       if (isChallenge(doc)) {
-        setBaseStatus('站点要求人机验证，请打开该链接完成验证后重试');
+        openChallenge(url.href);
         return;
       }
 
@@ -1666,9 +1680,19 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
       body,
     });
     const html = await response.text();
-    if (!response.ok) throw new Error('HTTP ' + response.status);
     const doc = new DOMParser().parseFromString(html, 'text/html');
-    if (isChallenge(doc)) throw new Error('站点要求人机验证，请稍后重试');
+    if (isChallenge(doc)) {
+      // A POST response cannot be shown as a document, and reloading the
+      // workbook would discard the draft. Open the thread in a new tab so the
+      // challenge renders there; the WAF cookie it sets also unblocks the
+      // retry, which keeps this workbook and its cell draft. No noopener: the
+      // returned handle is the only way to detect a blocked popup.
+      if (!window.open(info.url, '_blank')) {
+        throw new Error('站点要求人机验证，请先切回原论坛完成验证（草稿会丢失）');
+      }
+      throw new Error('站点要求人机验证，已在新标签页打开，验证后重新发表');
+    }
+    if (!response.ok) throw new Error('HTTP ' + response.status);
     const failure = postError(html);
     if (failure) throw new Error(failure);
     return replyTarget(html, response.redirected ? response.url : info.url);
