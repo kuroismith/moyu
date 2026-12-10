@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         S1 Sheets
 // @namespace    https://stage1st.com/s1-sheets
-// @version      1.1.0
+// @version      1.1.1
 // @description  Stage1st behind a budget workbook.
 // @match        https://stage1st.com/2b/*
 // @match        https://*.stage1st.com/2b/*
@@ -294,6 +294,12 @@
     }
   }
 
+  async function fetchDoc(url) {
+    const response = await fetch(url, { credentials: 'include' });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    return new DOMParser().parseFromString(await response.text(), 'text/html');
+  }
+
   // A visible marker beats a loose title match: thread titles embed the
   // subject, so `/验证/` alone would reject "谷歌验证码收不到".
   function isChallenge(doc) {
@@ -440,6 +446,43 @@
     if (doc.querySelector('#threadlisttableid')) return readForum(doc, baseUrl);
     const boards = readIndex(doc, baseUrl);
     return boards.rows.length && boards.rows[0].id !== 'boards-empty' ? boards : readForum(doc, baseUrl);
+  }
+
+  // Where the board list lives, regardless of the page the user landed on:
+  // the header logo is the forum index, `/2b/` is the stock fallback.
+  function boardIndexUrls(doc) {
+    const urls = [];
+    const add = (href) => {
+      const url = absoluteUrl(href, doc.baseURI || location.href);
+      if (url && !urls.includes(url)) urls.push(url);
+    };
+    const logo = doc.querySelector('#hd a#logo[href], #hd a[href*="forum.php"]');
+    add(logo && logo.getAttribute('href'));
+    add(new URL('/2b/', location.href).href);
+    return urls;
+  }
+
+  // Landing on a board or a thread leaves no 版面 sheet behind, so the
+  // workbook would have no way back to the list. Fetch the index once and
+  // put the board sheet in front of the landing sheet.
+  async function loadBoardIndex(entry) {
+    for (const url of boardIndexUrls(document)) {
+      let doc;
+      try {
+        doc = await fetchDoc(url);
+      } catch {
+        continue;
+      }
+      if (isChallenge(doc)) continue;
+      const boards = padSheet(readIndex(doc, url));
+      if (!boards.rows.length || boards.rows[0].id === 'boards-empty') continue;
+      const active = currentSheet();
+      const at = state.workbook.sheets.indexOf(entry);
+      state.workbook.sheets.splice(at === -1 ? 0 : at, 0, boards);
+      state.workbook.active = Math.max(0, state.workbook.sheets.indexOf(active));
+      renderTabs();
+      return;
+    }
   }
 
   function readThread(doc) {
@@ -791,6 +834,13 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
     const bar = el('div', 's1s-sheetbar');
     refs.tabs = el('div', 's1s-sheet-tabs');
     refs.tabs.setAttribute('role', 'tablist');
+    refs.tabs.addEventListener('wheel', (e) => {
+      const delta = e.deltaX || e.deltaY;
+      if (!delta) return;
+      const before = refs.tabs.scrollLeft;
+      refs.tabs.scrollLeft = before + delta;
+      if (refs.tabs.scrollLeft !== before) e.preventDefault();
+    }, { passive: false });
     const add = el('button', 's1s-sheet-add', '+');
     add.type = 'button';
     add.title = '新工作表';
@@ -1181,10 +1231,7 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
       button.setAttribute('role', 'tab');
       button.setAttribute('aria-selected', String(index === state.workbook.active));
       if (index === state.workbook.active) button.classList.add('s1s-active');
-      button.addEventListener('click', () => {
-        if (sheet.id === 'forum' || sheet.id === 'boards') refreshEntrySheet();
-        activateSheet(index);
-      });
+      button.addEventListener('click', () => activateSheet(index));
       if (sheet.transient) {
         button.classList.add('s1s-closable');
         button.title = sheet.name + '（中键关闭）';
@@ -1207,6 +1254,15 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
       fragment.appendChild(button);
     });
     refs.tabs.replaceChildren(fragment);
+
+    // Overflowing tabs must never hide the active sheet.
+    const active = refs.tabs.querySelector('.s1s-sheet-tab.s1s-active');
+    if (active && refs.tabs.clientWidth) {
+      const strip = refs.tabs.getBoundingClientRect();
+      const box = active.getBoundingClientRect();
+      if (box.left < strip.left) refs.tabs.scrollLeft -= strip.left - box.left;
+      else if (box.right > strip.right) refs.tabs.scrollLeft += box.right - strip.right;
+    }
   }
 
   function activateSheet(index) {
@@ -1214,12 +1270,6 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
     state.workbook.active = index;
     renderTabs();
     renderSheet();
-  }
-
-  function refreshEntrySheet() {
-    const sheet = state.workbook.sheets.find((s) => s.id === 'forum' || s.id === 'boards');
-    if (!sheet) return;
-    sheet.rows = readEntry(document).rows;
   }
 
   function closeSheet(sheet) {
@@ -1298,10 +1348,7 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
     const anchorName = currentSheet().name;
     setBaseStatus('正在加载…');
     try {
-      const response = await fetch(url.href, { credentials: 'include' });
-      if (!response.ok) throw new Error('HTTP ' + response.status);
-      const html = await response.text();
-      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const doc = await fetchDoc(url.href);
       if (isChallenge(doc)) {
         setBaseStatus('站点要求人机验证，请打开该链接完成验证后重试');
         return;
@@ -1537,7 +1584,8 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
     buildStatusBar()
   );
 
-  const sheets = [summarySheet(), detailSheet(), supplierSheet(), readEntry(document)].map(padSheet);
+  const entry = readEntry(document);
+  const sheets = [summarySheet(), detailSheet(), supplierSheet(), entry].map(padSheet);
   if (document.querySelector('#postlist')) {
     const directTid = threadIdFromUrl(location.href);
     const direct = padSheet(readThread(document));
@@ -1570,6 +1618,7 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
   bindGridEvents();
   renderTabs();
   renderSheet();
+  if (entry.id !== 'boards') loadBoardIndex(entry).catch(() => {});
   setBaseStatus('就绪');
 
   window.addEventListener('keydown', onEscapeKey, true);
