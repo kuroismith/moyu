@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         S1 Sheets
 // @namespace    https://stage1st.com/s1-sheets
-// @version      1.0.0
+// @version      1.1.0
 // @description  Stage1st behind a budget workbook.
 // @match        https://stage1st.com/2b/*
 // @match        https://*.stage1st.com/2b/*
@@ -58,16 +58,55 @@
     }
   }
 
+  function showOriginal() {
+    setFlag(true);
+    location.reload();
+  }
+
+  function showSheets() {
+    setFlag(false);
+    location.reload();
+  }
+
   function onEscapeKey(e) {
     if (!e.altKey || !e.shiftKey || String(e.key).toLowerCase() !== 'x') return;
     e.preventDefault();
     e.stopPropagation();
-    setFlag(!flagOn());
-    location.reload();
+    if (flagOn()) showSheets();
+    else showOriginal();
+  }
+
+  // Restored forum: a small logo in the top-left corner brings the workbook
+  // back, mirroring the × on the disguised page.
+  function mountReturnLogo() {
+    if (document.getElementById('s1s-return')) return;
+    const style = document.createElement('style');
+    style.textContent = [
+      '#s1s-return{position:fixed;left:8px;top:8px;z-index:2147483647;width:30px;height:30px;padding:0;',
+      'border:1px solid rgba(255,255,255,.55);border-radius:6px;background:#0b5c30;color:#fff;',
+      "font:700 11px/1 'Segoe UI','Microsoft YaHei',sans-serif;letter-spacing:.4px;",
+      'display:grid;place-items:center;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.35)}',
+      '#s1s-return:hover{background:#107c41}',
+      '#s1s-return:active{background:#0e6b39}',
+    ].join('');
+    const button = document.createElement('button');
+    button.id = 's1s-return';
+    button.type = 'button';
+    button.textContent = 'S1';
+    button.title = 'S1 Sheets：进入表格（Alt+Shift+X）';
+    button.setAttribute('aria-label', '进入表格');
+    button.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      showSheets();
+    });
+    (document.head || document.documentElement).appendChild(style);
+    document.body.appendChild(button);
   }
 
   if (flagOn()) {
     window.addEventListener('keydown', onEscapeKey, true);
+    if (document.body && !isChallenge(document)) mountReturnLogo();
     return;
   }
 
@@ -542,6 +581,9 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
 .s1s-excel-logo { width: 20px; height: 20px; flex: 0 0 20px; display: block; }
 .s1s-file { font-size: 13px; font-weight: 600; letter-spacing: .1px; white-space: nowrap; }
 .s1s-saved { font-size: 11px; color: rgba(255,255,255,.76); white-space: nowrap; }
+.s1s-restore { flex: 0 0 24px; width: 24px; height: 24px; padding: 0; border: none; border-radius: 4px; background: transparent; color: #fff; font: 12px/1 'Segoe UI', sans-serif; display: grid; place-items: center; cursor: pointer; }
+.s1s-restore:hover { background: rgba(255,255,255,.16); }
+.s1s-restore:active { background: rgba(255,255,255,.24); }
 .s1s-avatar { margin-left: auto; width: 26px; height: 26px; border-radius: 50%; background: #fff; color: #107c41; font-size: 12px; font-weight: 600; display: grid; place-items: center; }
 .s1s-ribbon { flex: 0 0 auto; background: #fff; border-bottom: 1px solid #e1dfdd; }
 .s1s-tabs { height: 33px; display: flex; align-items: stretch; gap: 1px; padding: 0 8px; border-bottom: 1px solid #edebe9; user-select: none; }
@@ -562,17 +604,22 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
 .s1s-font-italic { font-style: italic; font-family: Georgia, 'Times New Roman', serif; }
 .s1s-font-underline { text-decoration: underline; }
 .s1s-tool-on { background: #edebe9; }
-.s1s-formulabar { flex: 0 0 30px; height: 30px; display: flex; align-items: stretch; background: #fff; border-bottom: 1px solid #d2d0ce; }
+.s1s-formulabar { flex: 0 0 auto; min-height: 30px; display: flex; align-items: stretch; background: #fff; border-bottom: 1px solid #d2d0ce; }
 .s1s-namebox { flex: 0 0 120px; width: 120px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-right: 1px solid #d2d0ce; font-size: 12px; overflow: hidden; }
 .s1s-name-value { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .s1s-name-arrow { font-size: 9px; color: #666; }
 .s1s-fx { flex: 0 0 38px; display: flex; align-items: center; justify-content: center; border-right: 1px solid #e1dfdd; font: italic 14px Georgia, 'Times New Roman', serif; color: #605e5c; }
 .s1s-formula-text { flex: 1; min-width: 0; display: flex; align-items: center; padding: 0 8px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.s1s-formulabar.s1s-fx-open .s1s-formula-text { align-items: flex-start; max-height: 38vh; padding: 5px 8px; white-space: pre-wrap; overflow: auto; text-overflow: clip; line-height: 18px; overflow-wrap: anywhere; }
+.s1s-fx-toggle { flex: 0 0 24px; width: 24px; border: none; background: transparent; color: #605e5c; font: 13px/1 'Segoe UI', sans-serif; cursor: pointer; padding: 0; }
+.s1s-fx-toggle:hover { background: #f3f2f1; }
+.s1s-fx-toggle:active { background: #edebe9; }
 .s1s-gridwrap { flex: 1 1 auto; min-height: 0; position: relative; background: #fff; }
 .s1s-scroll { position: absolute; inset: 0; overflow: auto; outline: none; background: #fff; overscroll-behavior: contain; }
 .s1s-grid { min-height: 100%; }
 .s1s-grid-table { border-collapse: separate; border-spacing: 0; table-layout: fixed; background: #fff; }
 .s1s-grid-table td { height: 23px; padding: 0 6px; border-right: 1px solid #e3e3e3; border-bottom: 1px solid #e3e3e3; background: #fff; color: #1f1f1f; font: 12.5px 'Segoe UI', 'Microsoft YaHei', sans-serif; line-height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.s1s-grid-table.s1s-wrap td.s1s-cell { height: auto; padding-top: 2px; padding-bottom: 2px; white-space: normal; overflow: visible; text-overflow: clip; vertical-align: top; line-height: 20px; overflow-wrap: anywhere; }
 .s1s-letters td { position: sticky; top: 0; z-index: 4; height: 24px; padding: 0; background: #f7f7f7; color: #555; font-size: 11px; text-align: center; line-height: 23px; }
 .s1s-letters .s1s-corner { left: 0; z-index: 6; }
 .s1s-labels td { position: sticky; top: 24px; z-index: 3; background: #f7f7f7; font-weight: 600; color: #333; }
@@ -583,6 +630,8 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
 .s1s-cell.s1s-active { background: #fff; }
 .s1s-cell.s1s-num { text-align: right; }
 .s1s-cell.s1s-center { text-align: center; }
+.s1s-cell.s1s-nav { cursor: pointer; }
+.s1s-cell.s1s-nav:hover:not(.s1s-selected):not(.s1s-active) { background: #f3f2f1; }
 .s1s-cell.s1s-link { color: #0563c1; text-decoration: underline; cursor: pointer; }
 .s1s-scroll::-webkit-scrollbar { width: 14px; height: 14px; }
 .s1s-scroll::-webkit-scrollbar-thumb { background: #c8c6c4; border: 3px solid #fff; border-radius: 8px; }
@@ -590,9 +639,12 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
 .s1s-sheetbar { flex: 0 0 35px; height: 35px; display: flex; align-items: flex-end; gap: 2px; padding: 0 6px; background: #f3f2f1; border-top: 1px solid #d2d0ce; }
 .s1s-sheet-tabs { display: flex; align-items: flex-end; gap: 2px; overflow-x: auto; scrollbar-width: none; }
 .s1s-sheet-tabs::-webkit-scrollbar { display: none; }
-.s1s-sheet-tab { height: 31px; padding: 0 14px; border: 1px solid transparent; border-bottom: none; border-radius: 4px 4px 0 0; background: transparent; color: #444; font: 12px 'Segoe UI', 'Microsoft YaHei', sans-serif; cursor: pointer; white-space: nowrap; }
+.s1s-sheet-tab { display: inline-flex; align-items: center; gap: 6px; height: 31px; padding: 0 14px; border: 1px solid transparent; border-bottom: none; border-radius: 4px 4px 0 0; background: transparent; color: #444; font: 12px 'Segoe UI', 'Microsoft YaHei', sans-serif; cursor: pointer; white-space: nowrap; }
 .s1s-sheet-tab:hover { background: #edebe9; }
 .s1s-sheet-tab.s1s-active { background: #fff; border-color: #d2d0ce; color: #107c41; font-weight: 600; box-shadow: inset 0 -2px 0 #107c41; }
+.s1s-sheet-tab.s1s-closable { padding-right: 8px; }
+.s1s-sheet-close { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; border-radius: 3px; color: #8a8886; font: 11px/1 'Segoe UI', sans-serif; }
+.s1s-sheet-close:hover { background: #d2d0ce; color: #a4262c; }
 .s1s-sheet-add { width: 28px; height: 31px; border: none; border-radius: 4px 4px 0 0; background: transparent; color: #444; font: 16px 'Segoe UI', sans-serif; cursor: pointer; }
 .s1s-sheet-add:hover { background: #edebe9; }
 .s1s-sheet-more { margin-left: auto; color: #777; padding: 0 6px 8px; font-size: 14px; }
@@ -618,6 +670,9 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
     tintRowEl: null,
     maxGridRow: 0,
     dragging: false,
+    wrap: false,
+    fxExpanded: false,
+    fxAuto: false,
   };
   let baseStatus = '就绪';
   let statusTimer = 0;
@@ -627,7 +682,13 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
 
   function buildTitleBar() {
     const bar = el('div', 's1s-titlebar');
-    bar.appendChild(excelLogo());
+    const restore = el('button', 's1s-restore', '✕');
+    restore.type = 'button';
+    restore.title = '还原原页面（Alt+Shift+X）';
+    restore.setAttribute('aria-label', '还原原页面');
+    restore.tabIndex = -1;
+    restore.addEventListener('click', showOriginal);
+    bar.append(restore, excelLogo());
     bar.appendChild(el('span', 's1s-file', FILE_NAME));
     bar.appendChild(el('span', 's1s-saved', '已保存到此电脑'));
     bar.appendChild(el('div', 's1s-avatar', '王'));
@@ -668,7 +729,12 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
     alignLeft.classList.add('s1s-tool-on');
     const alignCenter = toolButton('居中', svgIcon(['M2 4h12', 'M4 7.5h8', 'M2 11h12', 'M5 14h6']));
     const alignRight = toolButton('右对齐', svgIcon(['M2 4h12', 'M6 7.5h8', 'M2 11h12', 'M8 14h6']));
-    const align = ribbonGroup('对齐方式', [alignLeft, alignCenter, alignRight]);
+    const wrap = toolButton('自动换行（展开全文）', svgIcon(['M3 3.5h10', 'M3 7.5h6', 'M3 11.5h10', 'M10.5 5.5v5', 'M8.8 8.8l1.7 1.7 1.7-1.7']));
+    wrap.classList.add('s1s-wrap-btn');
+    wrap.setAttribute('aria-pressed', 'false');
+    wrap.addEventListener('click', toggleWrap);
+    refs.wrapButton = wrap;
+    const align = ribbonGroup('对齐方式', [alignLeft, alignCenter, alignRight, wrap]);
 
     const number = ribbonGroup('数字', [
       toolButton('货币格式', '¥'),
@@ -695,7 +761,16 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
     refs.nameBox = el('span', 's1s-name-value', 'A1');
     nameBox.append(refs.nameBox, el('span', 's1s-name-arrow', '▾'));
     refs.formula = el('div', 's1s-formula-text', '');
-    bar.append(nameBox, el('div', 's1s-fx', 'fx'), refs.formula);
+    const toggle = el('button', 's1s-fx-toggle', '⌄');
+    toggle.type = 'button';
+    toggle.title = '展开/收起公式栏';
+    toggle.setAttribute('aria-label', '展开/收起公式栏');
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.tabIndex = -1;
+    toggle.addEventListener('click', () => setFormulaExpanded(!state.fxExpanded, false));
+    refs.fxToggle = toggle;
+    refs.formulaBar = bar;
+    bar.append(nameBox, el('div', 's1s-fx', 'fx'), refs.formula, toggle);
     return bar;
   }
 
@@ -901,6 +976,27 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
       }
     }
     refs.formula.textContent = fx;
+    refs.formula.scrollTop = 0;
+  }
+
+  // The formula bar doubles as a reading pane: opening it shows the full cell
+  // text instead of the single-line ellipsis.
+  function setFormulaExpanded(expanded, auto) {
+    state.fxExpanded = !!expanded;
+    state.fxAuto = !!expanded && !!auto;
+    refs.formulaBar.classList.toggle('s1s-fx-open', state.fxExpanded);
+    refs.fxToggle.textContent = state.fxExpanded ? '⌃' : '⌄';
+    refs.fxToggle.setAttribute('aria-expanded', String(state.fxExpanded));
+    refs.fxToggle.title = state.fxExpanded ? '收起公式栏' : '展开公式栏';
+  }
+
+  function autoExpandFormula() {
+    if (state.wrap) return;
+    if (state.fxAuto) setFormulaExpanded(false, false);
+    if (refs.formula.scrollWidth > refs.formula.clientWidth + 1) {
+      setFormulaExpanded(true, true);
+      ensureVisible(state.sel.fr, state.sel.fc);
+    }
   }
 
   function updateUi() {
@@ -914,7 +1010,9 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
     const cell = td.getBoundingClientRect();
     const view = refs.scroll.getBoundingClientRect();
     const topGuard = view.top + 48;
-    if (cell.top < topGuard) refs.scroll.scrollTop -= topGuard - cell.top;
+    // A row taller than the viewport can never fit; keep its top (the start of
+    // the post) on screen instead of aligning its bottom.
+    if (cell.top < topGuard || cell.height > view.height - 48) refs.scroll.scrollTop -= topGuard - cell.top;
     else if (cell.bottom > view.bottom) refs.scroll.scrollTop += cell.bottom - view.bottom;
     if (cell.left < view.left) refs.scroll.scrollLeft -= view.left - cell.left;
     else if (cell.right > view.right) refs.scroll.scrollLeft += cell.right - view.right;
@@ -941,10 +1039,13 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
     ensureVisible(p.r, p.c);
   }
 
-  function renderSheet() {
+  function renderSheet(resetSelection = true) {
+    const prevSel = state.sel;
+    if (state.fxAuto) setFormulaExpanded(false, false);
     const sheet = currentSheet();
     const total = 46 + sheet.columns.reduce((sum, column) => sum + column.width, 0);
     const table = el('table', 's1s-grid-table');
+    if (state.wrap) table.classList.add('s1s-wrap');
     table.style.width = total + 'px';
     table.style.minWidth = total + 'px';
 
@@ -1002,13 +1103,17 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
         const value = row.cells[columnIndex] === undefined || row.cells[columnIndex] === null
           ? ''
           : String(row.cells[columnIndex]);
-        const display = value.length > MAX_DISPLAY ? value.slice(0, MAX_DISPLAY) + '…' : value;
+        const display = !state.wrap && value.length > MAX_DISPLAY
+          ? value.slice(0, MAX_DISPLAY) + '…'
+          : value;
         const td = el('td', 's1s-cell', display);
         if (column.align === 'right') td.classList.add('s1s-num');
         else if (column.align === 'center') td.classList.add('s1s-center');
         if (row.href) {
-          const navigable = row.hrefKind === 'next' ? column.key === 'index' : column.key === 'title';
-          if (navigable) td.classList.add('s1s-link');
+          // Titles stay plain text; only the pager keeps the link look.
+          if (row.hrefKind === 'next' ? column.key === 'index' : column.key === 'title') {
+            td.classList.add(row.hrefKind === 'next' ? 's1s-link' : 's1s-nav');
+          }
         }
         td.dataset.r = String(gridRow);
         td.dataset.c = String(columnIndex);
@@ -1020,8 +1125,12 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
       tbody.appendChild(tr);
     });
 
-    const usedHeight = 24 + (sheet.rows.length + 1) * 23;
-    const spare = refs.scroll.clientHeight - usedHeight;
+    table.appendChild(tbody);
+    refs.grid.replaceChildren(table);
+
+    // Row heights differ in wrap mode, so measure the real table before
+    // padding the visible area with blank rows.
+    const spare = refs.scroll.clientHeight - table.offsetHeight;
     const fillerRows = Math.max(0, Math.ceil(spare / 23));
     for (let i = 0; i < fillerRows; i += 1) {
       const gridRow = sheet.rows.length + 1 + i;
@@ -1041,22 +1150,27 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
       tbody.appendChild(tr);
     }
 
-    table.appendChild(tbody);
-    const fragment = document.createDocumentFragment();
-    fragment.appendChild(table);
-    refs.grid.replaceChildren(fragment);
-
     state.cellEls = cellEls;
     state.letters = letters;
     state.rowHeads = rowHeads;
-    state.maxGridRow = sheet.rows.length + fillerRows;
+    const maxRow = sheet.rows.length + fillerRows;
+    const maxCol = sheet.columns.length - 1;
+    state.maxGridRow = maxRow;
     state.painted = [];
     state.activeEl = null;
     state.tintColEl = null;
     state.tintRowEl = null;
-    state.sel = { ar: 0, ac: 0, fr: 0, fc: 0 };
+    state.sel = resetSelection
+      ? { ar: 0, ac: 0, fr: 0, fc: 0 }
+      : {
+          ar: Math.min(prevSel.ar, maxRow),
+          ac: Math.min(prevSel.ac, maxCol),
+          fr: Math.min(prevSel.fr, maxRow),
+          fc: Math.min(prevSel.fc, maxCol),
+        };
     paintSelection();
     updateUi();
+    ensureVisible(state.sel.fr, state.sel.fc);
   }
 
   function renderTabs() {
@@ -1071,6 +1185,25 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
         if (sheet.id === 'forum' || sheet.id === 'boards') refreshEntrySheet();
         activateSheet(index);
       });
+      if (sheet.transient) {
+        button.classList.add('s1s-closable');
+        button.title = sheet.name + '（中键关闭）';
+        const close = el('span', 's1s-sheet-close', '×');
+        close.setAttribute('role', 'button');
+        close.setAttribute('aria-label', '关闭 ' + sheet.name);
+        close.title = '关闭工作表';
+        close.addEventListener('click', (e) => {
+          e.stopPropagation();
+          closeSheet(sheet);
+        });
+        button.appendChild(close);
+        button.addEventListener('auxclick', (e) => {
+          if (e.button === 1) {
+            e.preventDefault();
+            closeSheet(sheet);
+          }
+        });
+      }
       fragment.appendChild(button);
     });
     refs.tabs.replaceChildren(fragment);
@@ -1089,7 +1222,22 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
     sheet.rows = readEntry(document).rows;
   }
 
+  function closeSheet(sheet) {
+    const sheets = state.workbook.sheets;
+    const index = sheets.indexOf(sheet);
+    if (index === -1 || !sheet.transient) return;
+    const active = state.workbook.active;
+    sheets.splice(index, 1);
+    state.workbook.active = index < active
+      ? active - 1
+      : index === active
+        ? Math.min(index, sheets.length - 1)
+        : active;
+    activateSheet(state.workbook.active);
+  }
+
   function addSheet(sheet, afterId) {
+    sheet.transient = true;
     const sheets = state.workbook.sheets;
     const existing = sheets.findIndex((s) => s.id === sheet.id);
     if (existing !== -1) {
@@ -1124,6 +1272,16 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
   // ---------------------------------------------------------------------------
   // Actions.
   // ---------------------------------------------------------------------------
+
+  function toggleWrap() {
+    state.wrap = !state.wrap;
+    refs.wrapButton.classList.toggle('s1s-tool-on', state.wrap);
+    refs.wrapButton.setAttribute('aria-pressed', String(state.wrap));
+    refs.wrapButton.title = state.wrap ? '恢复紧凑单元格' : '自动换行（展开全文）';
+    setFormulaExpanded(false, false);
+    renderSheet(false);
+    flashStatus(state.wrap ? '单元格已展开，显示全文' : '已恢复紧凑单元格', 1400);
+  }
 
   async function follow(row) {
     if (!row || !row.href) return;
@@ -1265,6 +1423,9 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
 
     state.dragging = true;
     setSelection(pos.r, pos.c);
+    // Linked rows navigate on double-click; expanding here would move the
+    // grid between the two clicks, so only inert cells open the reading pane.
+    if (!row || !row.href) autoExpandFormula();
   }
 
   function onGridMouseMove(e) {
@@ -1338,6 +1499,13 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
           break;
         }
         copySelection();
+        break;
+      case 'Escape':
+        if (!state.fxExpanded) {
+          handled = false;
+          break;
+        }
+        setFormulaExpanded(false, false);
         break;
       default:
         handled = false;
