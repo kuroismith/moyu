@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         S1 Sheets
 // @namespace    https://stage1st.com/s1-sheets
-// @version      1.1.1
+// @version      1.2.0
 // @description  Stage1st behind a budget workbook.
 // @match        https://stage1st.com/2b/*
 // @match        https://*.stage1st.com/2b/*
@@ -18,6 +18,7 @@
   const DOC_TITLE = FILE_NAME + ' - Excel';
   const FAVICON = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="1" y="1" width="30" height="30" rx="6" fill="#107c41"/><path d="M9 9L23 23M23 9L9 23" stroke="#fff" stroke-width="4" stroke-linecap="round"/></svg>');
   const MAX_DISPLAY = 300;
+  const REPLY_HINT = '点击输入回复…';
   const CHALLENGE_TITLE = /^(滑动验证页面|验证页面|Verification|Just a moment\.{0,3}|Security Check|安全验证)$/i;
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -485,7 +486,31 @@
     }
   }
 
-  function readThread(doc) {
+  function readUserName(doc) {
+    return textOf(
+      doc.querySelector('#um .vwmy a') ||
+      doc.querySelector('#um a[href*="mod=space&uid"]') ||
+      doc.querySelector('#um a[href*="space-uid"]')
+    );
+  }
+
+  // The fast-reply form carries the session formhash the POST needs. Guests
+  // and locked threads ship no form, so those sheets get no reply row.
+  function readReplyInfo(doc, baseUrl) {
+    const form = doc.querySelector('#fastpostform') || doc.querySelector('form[action*="action=reply"]');
+    if (!form) return null;
+    const action = absoluteUrl(form.getAttribute('action'), baseUrl || doc.baseURI || location.href);
+    if (!action) return null;
+    const fields = {};
+    form.querySelectorAll('input[name]').forEach((input) => {
+      if (input.disabled || input.type === 'file' || input.type === 'submit' || input.type === 'button') return;
+      if ((input.type === 'checkbox' || input.type === 'radio') && !input.checked) return;
+      fields[input.name] = input.value;
+    });
+    return { action, fields, url: baseUrl || doc.baseURI || location.href };
+  }
+
+  function readThread(doc, baseUrl) {
     const posts = doc.querySelectorAll('#postlist > div[id^="post_"]');
     const rows = [];
 
@@ -511,11 +536,17 @@
       rows.push({ id: 'thread-empty', cells: ['', '', '', '没有可显示的楼层'] });
     }
 
+    const thread = readReplyInfo(doc, baseUrl);
+    if (thread) {
+      rows.push({ id: 'thread-reply', reply: true, cells: ['回复', readUserName(doc), '', ''] });
+    }
+
     return {
       id: 'thread',
       name: textOf(doc.querySelector('#thread_subject')) || '帖子',
       columns: THREAD_COLUMNS,
       rows,
+      thread: thread || undefined,
     };
   }
 
@@ -676,6 +707,13 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
 .s1s-cell.s1s-nav { cursor: pointer; }
 .s1s-cell.s1s-nav:hover:not(.s1s-selected):not(.s1s-active) { background: #f3f2f1; }
 .s1s-cell.s1s-link { color: #0563c1; text-decoration: underline; cursor: pointer; }
+.s1s-cell.s1s-reply-cell { padding: 0; white-space: nowrap; cursor: text; }
+.s1s-wrap td.s1s-cell.s1s-reply-cell { padding: 0; height: auto; white-space: nowrap; }
+.s1s-reply-cell .s1s-reply-hint { display: block; padding: 0 6px; color: #8a8886; font-style: italic; overflow: hidden; text-overflow: ellipsis; }
+.s1s-reply-cell.s1s-reply-draft { color: #1f1f1f; }
+.s1s-cell.s1s-editing { box-shadow: inset 0 0 0 2px #107c41 !important; background: #fff; }
+.s1s-reply-input { display: block; width: 100%; min-height: 22px; margin: 0; padding: 0 5px; border: 0; outline: 0; resize: none; background: #fff; color: #1f1f1f; font: 12.5px/20px 'Segoe UI', 'Microsoft YaHei', sans-serif; white-space: pre-wrap; overflow: hidden; }
+.s1s-reply-cell.s1s-reply-sending .s1s-reply-input { color: #8a8886; }
 .s1s-scroll::-webkit-scrollbar { width: 14px; height: 14px; }
 .s1s-scroll::-webkit-scrollbar-thumb { background: #c8c6c4; border: 3px solid #fff; border-radius: 8px; }
 .s1s-scroll::-webkit-scrollbar-track { background: #fff; }
@@ -716,6 +754,8 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
     wrap: false,
     fxExpanded: false,
     fxAuto: false,
+    reply: null,
+    drafts: new Map(),
   };
   let baseStatus = '就绪';
   let statusTimer = 0;
@@ -910,6 +950,9 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
     if (row === 0) return sheet.columns[column] ? sheet.columns[column].label : '';
     const data = sheet.rows[row - 1];
     if (!data) return '';
+    if (data.reply && sheet.columns[column] && sheet.columns[column].key === 'content') {
+      return state.drafts.get(sheet.id) || '';
+    }
     const value = data.cells[column];
     return value === undefined || value === null ? '' : String(value);
   }
@@ -1010,6 +1053,13 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
   function updateFormulaBar() {
     const sheet = currentSheet();
     const rect = selectionRect();
+    if (state.reply) {
+      const column = replyColumn(sheet);
+      refs.nameBox.textContent = column === -1 ? '' : cellName(state.reply.rowIndex, column);
+      refs.formula.textContent = state.reply.textarea.value;
+      refs.formula.scrollTop = 0;
+      return;
+    }
     refs.nameBox.textContent = rect.r0 === rect.r1 && rect.c0 === rect.c1
       ? cellName(rect.r0, rect.c0)
       : cellName(rect.r0, rect.c0) + ':' + cellName(rect.r1, rect.c1);
@@ -1090,6 +1140,7 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
   }
 
   function renderSheet(resetSelection = true) {
+    endReply(true);
     const prevSel = state.sel;
     if (state.fxAuto) setFormulaExpanded(false, false);
     const sheet = currentSheet();
@@ -1156,7 +1207,13 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
         const display = !state.wrap && value.length > MAX_DISPLAY
           ? value.slice(0, MAX_DISPLAY) + '…'
           : value;
-        const td = el('td', 's1s-cell', display);
+        const td = el('td', 's1s-cell');
+        if (row.reply && column.key === 'content') {
+          td.classList.add('s1s-reply-cell');
+          paintReplyCell(td, sheet);
+        } else {
+          td.textContent = display;
+        }
         if (column.align === 'right') td.classList.add('s1s-num');
         else if (column.align === 'center') td.classList.add('s1s-center');
         if (row.href) {
@@ -1368,7 +1425,7 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
         addSheet(board, anchorId);
       } else {
         const tid = threadIdFromUrl(url.href);
-        const sheet = padSheet(readThread(doc));
+        const sheet = padSheet(readThread(doc, url.href));
         sheet.id = tid ? 'thread-' + tid : 'thread-' + Date.now();
         if (tid) sheet.name = '#' + tid;
         addSheet(sheet, anchorId);
@@ -1443,6 +1500,243 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
   }
 
   // ---------------------------------------------------------------------------
+  // Reply row. The composer lives inside a cell so the workbook keeps its
+  // shape; Ctrl/Cmd+Enter posts through the thread's own fast-reply form.
+  // ---------------------------------------------------------------------------
+
+  function replyColumn(sheet) {
+    return sheet.columns.findIndex((column) => column.key === 'content');
+  }
+
+  function paintReplyCell(td, sheet) {
+    const draft = state.drafts.get(sheet.id) || '';
+    td.replaceChildren();
+    if (draft) {
+      td.textContent = draft;
+      td.classList.add('s1s-reply-draft');
+      td.title = draft;
+    } else {
+      td.classList.remove('s1s-reply-draft');
+      td.removeAttribute('title');
+      const hint = el('span', 's1s-reply-hint', REPLY_HINT);
+      hint.title = 'Ctrl+Enter（⌘+Enter）发表，Esc 收起';
+      td.appendChild(hint);
+    }
+  }
+
+  function growReplyBox(textarea) {
+    textarea.style.height = 'auto';
+    textarea.style.height = Math.max(22, textarea.scrollHeight) + 'px';
+  }
+
+  function beginReply(rowIndex, initial) {
+    const sheet = currentSheet();
+    if (!sheet.thread) {
+      flashStatus('当前页面没有可用的回复入口', 1800);
+      return;
+    }
+    if (state.reply) {
+      if (state.reply.sheetId === sheet.id && state.reply.rowIndex === rowIndex) {
+        state.reply.textarea.focus();
+        return;
+      }
+      endReply(true);
+    }
+
+    const column = replyColumn(sheet);
+    const td = column === -1 ? null : state.cellEls[rowIndex] && state.cellEls[rowIndex][column];
+    if (!td) return;
+
+    setSelection(rowIndex, column);
+    const draft = state.drafts.get(sheet.id) || '';
+    const textarea = document.createElement('textarea');
+    textarea.className = 's1s-reply-input';
+    textarea.setAttribute('aria-label', '回复内容');
+    textarea.rows = 1;
+    textarea.spellcheck = false;
+    textarea.value = initial ? initial : draft;
+    td.replaceChildren(textarea);
+    td.classList.add('s1s-editing');
+    state.reply = { sheetId: sheet.id, rowIndex, td, textarea, sending: false };
+    if (textarea.value) state.drafts.set(sheet.id, textarea.value);
+    growReplyBox(textarea);
+    textarea.addEventListener('input', onReplyInput);
+    textarea.addEventListener('keydown', onReplyKeyDown);
+    textarea.focus();
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+    updateFormulaBar();
+    setBaseStatus('输入');
+    ensureVisible(rowIndex, column);
+  }
+
+  function endReply(keep) {
+    const reply = state.reply;
+    if (!reply) return;
+    const text = reply.textarea.value;
+    if (keep) {
+      if (text.trim()) state.drafts.set(reply.sheetId, text);
+      else state.drafts.delete(reply.sheetId);
+    }
+    state.reply = null;
+    if (reply.td.isConnected) {
+      const sheet = state.workbook.sheets.find((s) => s.id === reply.sheetId);
+      reply.td.classList.remove('s1s-editing', 's1s-reply-sending');
+      if (sheet) paintReplyCell(reply.td, sheet);
+      else reply.td.replaceChildren();
+    }
+    if (state.fxAuto) setFormulaExpanded(false, false);
+    setBaseStatus('就绪');
+    updateFormulaBar();
+  }
+
+  function onReplyInput() {
+    const reply = state.reply;
+    if (!reply) return;
+    state.drafts.set(reply.sheetId, reply.textarea.value);
+    growReplyBox(reply.textarea);
+    updateFormulaBar();
+    ensureVisible(reply.rowIndex, replyColumn(currentSheet()));
+  }
+
+  function onReplyKeyDown(e) {
+    if (e.isComposing) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      endReply(true);
+      flashStatus('已收起草稿', 1200);
+      refs.scroll.focus({ preventScroll: true });
+      return;
+    }
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      submitReply();
+    }
+  }
+
+  async function submitReply() {
+    const reply = state.reply;
+    if (!reply || reply.sending) return;
+    const sheet = currentSheet();
+    if (!sheet.thread) {
+      flashStatus('当前页面没有可用的回复入口', 1800);
+      return;
+    }
+    const message = reply.textarea.value.trim();
+    if (!message) {
+      flashStatus('回复内容不能为空', 1600);
+      reply.textarea.focus();
+      return;
+    }
+
+    reply.sending = true;
+    reply.textarea.readOnly = true;
+    reply.td.classList.add('s1s-reply-sending');
+    setBaseStatus('正在发表…');
+
+    let target;
+    try {
+      target = await postReply(sheet, message);
+    } catch (error) {
+      reply.sending = false;
+      reply.textarea.readOnly = false;
+      reply.td.classList.remove('s1s-reply-sending');
+      setBaseStatus('就绪');
+      flashStatus('回复失败：' + (error && error.message ? error.message : '网络错误'), 5000);
+      if (state.reply) state.reply.textarea.focus();
+      return;
+    }
+
+    state.drafts.delete(sheet.id);
+    endReply(false);
+    flashStatus('回复已发表', 2000);
+    await refreshThreadSheet(sheet, target || sheet.thread.url, message);
+  }
+
+  async function postReply(sheet, message) {
+    const info = sheet.thread;
+    const body = new URLSearchParams();
+    Object.entries(info.fields || {}).forEach(([key, value]) => body.set(key, value));
+    if (!body.has('subject')) body.set('subject', '');
+    body.set('message', message);
+
+    const response = await fetch(info.action, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+      body,
+    });
+    const html = await response.text();
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    if (isChallenge(doc)) throw new Error('站点要求人机验证，请稍后重试');
+    const failure = postError(html);
+    if (failure) throw new Error(failure);
+    return replyTarget(html, response.redirected ? response.url : info.url);
+  }
+
+  function postError(html) {
+    if (!html) return '';
+    const body = html.trim();
+    if (body.startsWith('{')) {
+      try {
+        const data = JSON.parse(body);
+        if (data && (data.error || data.message)) return String(data.error || data.message).slice(0, 160);
+      } catch {
+        // Not a JSON response.
+      }
+    }
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const box = doc.querySelector('#messagetext.alert_error, .alert_error');
+    return box ? textOf(box).slice(0, 160) : '';
+  }
+
+  // Discuz answers a successful reply with a redirect page (meta refresh or a
+  // "点击这里返回" link); follow it so the sheet can show the new floor.
+  function replyTarget(html, fallback) {
+    if (!html) return fallback;
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const refresh = doc.querySelector('meta[http-equiv="refresh" i]');
+    if (refresh) {
+      const match = (refresh.getAttribute('content') || '').match(/url=([^;]+)/i);
+      if (match) return absoluteUrl(match[1].trim().replace(/^['"]|['"]$/g, ''), fallback);
+    }
+    const link = doc.querySelector('#messagetext a[href], .alert_right a[href]');
+    if (link) return absoluteUrl(link.getAttribute('href'), fallback);
+    const source = doc.documentElement ? doc.documentElement.innerHTML : html;
+    const script = source.match(/(?:location\.href|location\.replace)\s*(?:=|\()\s*['"]([^'"]*(?:viewthread|thread-)[^'"]*)['"]/i);
+    return script ? absoluteUrl(script[1], fallback) : fallback;
+  }
+
+  async function refreshThreadSheet(sheet, url, message) {
+    if (!url) return;
+    let fresh;
+    try {
+      const doc = await fetchDoc(url);
+      if (isChallenge(doc)) return;
+      fresh = readThread(doc, url);
+    } catch {
+      return;
+    }
+    sheet.rows = fresh.rows;
+    if (fresh.thread) sheet.thread = fresh.thread;
+    if (currentSheet() !== sheet) return;
+
+    const needle = message.replace(/\s+/g, ' ').trim().slice(0, 12);
+    const found = needle && fresh.rows.some((row) => !row.reply && String(row.cells[3] || '').includes(needle));
+    renderSheet(false);
+    let gridRow = -1;
+    if (found) {
+      let last = fresh.rows.length - 1;
+      while (last >= 0 && fresh.rows[last].reply) last -= 1;
+      gridRow = last + 1;
+    } else {
+      const replyIndex = fresh.rows.findIndex((row) => row.reply);
+      if (replyIndex !== -1) gridRow = replyIndex + 1;
+    }
+    if (gridRow > 0) setSelection(gridRow, replyColumn(sheet));
+  }
+
+  // ---------------------------------------------------------------------------
   // Grid events.
   // ---------------------------------------------------------------------------
 
@@ -1456,12 +1750,28 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
 
   function onGridMouseDown(e) {
     if (e.button !== 0) return;
+    if (e.target && e.target.closest && e.target.closest('textarea, input')) return;
     const pos = cellFromEvent(e);
     if (!pos) return;
+    if (state.reply) {
+      const td = e.target && e.target.closest ? e.target.closest('td') : null;
+      if (td === state.reply.td) {
+        e.preventDefault();
+        state.reply.textarea.focus();
+        return;
+      }
+      endReply(true);
+    }
     e.preventDefault();
-    refs.scroll.focus({ preventScroll: true });
 
     const row = dataRow(pos.r);
+    // The reply row is a form in disguise: one click opens its cell editor.
+    if (row && row.reply) {
+      beginReply(pos.r);
+      return;
+    }
+    refs.scroll.focus({ preventScroll: true });
+
     if ((e.metaKey || e.ctrlKey) && row && row.href) {
       setSelection(pos.r, pos.c);
       follow(row);
@@ -1487,7 +1797,8 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
     const pos = cellFromEvent(e);
     if (!pos) return;
     const row = dataRow(pos.r);
-    if (row && row.href) follow(row);
+    if (row && row.reply) beginReply(pos.r);
+    else if (row && row.href) follow(row);
   }
 
   function lastUsedColumn(row) {
@@ -1504,6 +1815,15 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
 
     const s = state.sel;
     let handled = true;
+
+    // Typing on a selected reply cell starts the in-cell editor with that
+    // character, the way a spreadsheet replaces a cell's content.
+    const activeRow = dataRow(s.fr);
+    if (activeRow && activeRow.reply && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      beginReply(s.fr, e.key);
+      return;
+    }
 
     switch (e.key) {
       case 'ArrowUp':
@@ -1536,6 +1856,7 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
       case 'Enter': {
         const row = dataRow(s.fr);
         if (row && row.href) follow(row);
+        else if (row && row.reply) beginReply(s.fr);
         else setSelection(s.fr + 1, s.fc);
         break;
       }
@@ -1588,7 +1909,7 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
   const sheets = [summarySheet(), detailSheet(), supplierSheet(), entry].map(padSheet);
   if (document.querySelector('#postlist')) {
     const directTid = threadIdFromUrl(location.href);
-    const direct = padSheet(readThread(document));
+    const direct = padSheet(readThread(document, location.href));
     direct.id = directTid ? 'thread-' + directTid : 'thread-direct';
     direct.name = directTid ? '#' + directTid : '帖子';
     const forumIndex = sheets.findIndex((s) => s.id === 'forum');
