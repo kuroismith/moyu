@@ -115,6 +115,13 @@
     col('lastTime', '最后发表', 130),
   ];
 
+  const BOARD_COLUMNS = [
+    col('board', '版面', 320),
+    col('threads', '主题', 100, 'right'),
+    col('posts', '帖数', 110, 'right'),
+    col('today', '今日', 80, 'right'),
+  ];
+
   const THREAD_COLUMNS = [
     col('floor', '楼层', 70),
     col('author', '作者', 130),
@@ -322,6 +329,55 @@
     }
 
     return { id: 'forum', name: 'S1论坛', columns: FORUM_COLUMNS, rows };
+  }
+
+  // Forum index: board groups, no thread table. Its rows point at board pages,
+  // which the same follow() path turns into thread-list sheets.
+  function readIndex(doc, baseUrl) {
+    const base = baseUrl || doc.baseURI || location.href;
+    const seen = new Set();
+    const rows = [];
+
+    const add = (link, counts) => {
+      const name = textOf(link);
+      const href = absoluteUrl(link && link.getAttribute('href'), base);
+      if (!name || !href || !/forum-\d+-\d+\.html/.test(href) || seen.has(href)) return;
+      seen.add(href);
+      rows.push({
+        id: 'board-' + rows.length,
+        cells: [name, counts[0] || '', counts[1] || '', counts[2] || ''],
+        href,
+        hrefKind: 'forum',
+      });
+    };
+
+    doc.querySelectorAll('.bm_c dl').forEach((block) => {
+      const link = block.querySelector('a[href*="forum-"]');
+      if (!link) return;
+      const info = textOf(block.querySelector('dd')) || textOf(block);
+      const pick = (label) => {
+        const m = info.match(new RegExp(label + '[:：]\\s*([\\d,]+)'));
+        return m ? m[1] : '';
+      };
+      add(link, [pick('主题'), pick('帖数'), pick('今日')]);
+    });
+
+    if (!rows.length) {
+      doc.querySelectorAll('#wp a[href*="forum-"]').forEach((link) => add(link, []));
+    }
+
+    return {
+      id: 'boards',
+      name: '版面',
+      columns: BOARD_COLUMNS,
+      rows: rows.length ? rows : [{ id: 'boards-empty', cells: ['没有可显示的版面', '', '', ''] }],
+    };
+  }
+
+  function readEntry(doc, baseUrl) {
+    if (doc.querySelector('#threadlisttableid')) return readForum(doc, baseUrl);
+    const boards = readIndex(doc, baseUrl);
+    return boards.rows.length && boards.rows[0].id !== 'boards-empty' ? boards : readForum(doc, baseUrl);
   }
 
   function readThread(doc) {
@@ -989,7 +1045,7 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
       button.setAttribute('aria-selected', String(index === state.workbook.active));
       if (index === state.workbook.active) button.classList.add('s1s-active');
       button.addEventListener('click', () => {
-        if (sheet.id === 'forum') refreshForumSheet();
+        if (sheet.id === 'forum' || sheet.id === 'boards') refreshEntrySheet();
         activateSheet(index);
       });
       fragment.appendChild(button);
@@ -1004,10 +1060,10 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
     renderSheet();
   }
 
-  function refreshForumSheet() {
-    const sheet = state.workbook.sheets.find((s) => s.id === 'forum');
+  function refreshEntrySheet() {
+    const sheet = state.workbook.sheets.find((s) => s.id === 'forum' || s.id === 'boards');
     if (!sheet) return;
-    sheet.rows = readForum(document).rows;
+    sheet.rows = readEntry(document).rows;
   }
 
   function addSheet(sheet, afterId) {
@@ -1057,6 +1113,8 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
     }
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return;
 
+    const anchorId = currentSheet().id;
+    const anchorName = currentSheet().name;
     setBaseStatus('正在加载…');
     try {
       const response = await fetch(url.href, { credentials: 'include' });
@@ -1071,15 +1129,21 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
       if (row.hrefKind === 'next') {
         const page = pageNumber(url.href);
         const sheet = padSheet(readForum(doc, url.href));
-        sheet.id = 'forum-page-' + page;
-        sheet.name = '论坛 第' + page + '页';
-        addSheet(sheet, 'forum');
+        sheet.id = anchorId + '-page-' + page;
+        sheet.name = anchorName + ' 第' + page + '页';
+        addSheet(sheet, anchorId);
+      } else if (row.hrefKind === 'forum') {
+        const board = padSheet(readEntry(doc, url.href));
+        const fid = (url.href.match(/forum-(\d+)/) || [])[1];
+        board.id = 'board-' + (fid || Date.now());
+        board.name = textOf(doc.querySelector('h1.xs2 a')) || textOf(doc.querySelector('h1 a')) || '版面';
+        addSheet(board, anchorId);
       } else {
         const tid = threadIdFromUrl(url.href);
         const sheet = padSheet(readThread(doc));
         sheet.id = tid ? 'thread-' + tid : 'thread-' + Date.now();
         if (tid) sheet.name = '#' + tid;
-        addSheet(sheet, 'forum');
+        addSheet(sheet, anchorId);
       }
       setBaseStatus('就绪');
     } catch {
@@ -1092,10 +1156,12 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
       const parsed = new URL(url, location.href);
       const page = parsed.searchParams.get('page');
       if (page && /^\d+$/.test(page)) return page;
+      const filePage = parsed.pathname.match(/forum-\d+-(\d+)\.html$/);
+      if (filePage) return filePage[1];
     } catch {
       // Fall through to the tab count.
     }
-    const pages = state.workbook.sheets.filter((s) => s.id.startsWith('forum-page-')).length;
+    const pages = state.workbook.sheets.filter((s) => /-page-\d+$/.test(s.id)).length;
     return String(pages + 2);
   }
 
@@ -1280,7 +1346,7 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
     buildStatusBar()
   );
 
-  const sheets = [summarySheet(), detailSheet(), supplierSheet(), readForum(document)].map(padSheet);
+  const sheets = [summarySheet(), detailSheet(), supplierSheet(), readEntry(document)].map(padSheet);
   if (document.querySelector('#postlist')) {
     const directTid = threadIdFromUrl(location.href);
     const direct = padSheet(readThread(document));

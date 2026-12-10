@@ -22,9 +22,10 @@ const patched = async (page) => {
 await mkdir(out, { recursive: true });
 const forum = await patched('forum.html');
 const thread = await patched('thread.html');
-for (const name of ['forum.html', 'forum.php', 'forum-6-1.html']) {
+for (const name of ['forum.html', 'forum.php', 'forum-6-1.html', 'forum-4-1.html', 'forum-38-1.html', 'forum-75-1.html', 'forum-101-1.html', 'forum-118-1.html']) {
   await writeFile(join(out, name), forum);
 }
+await writeFile(join(out, 'index.html'), await patched('index.html'));
 // Every thread link in the fixture resolves to the same thread page, so any
 // row can be opened without a rewrite proxy.
 const threadFiles = new Set(['thread.html']);
