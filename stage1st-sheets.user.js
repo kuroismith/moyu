@@ -272,10 +272,20 @@
     const tmp = document.createElement('div');
     tmp.appendChild(node.cloneNode(true));
     tmp.querySelectorAll('script, style').forEach((n) => n.remove());
+    tmp.querySelectorAll('i.pstatus, .pstatus').forEach((n) => n.remove());
     tmp.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
     tmp.querySelectorAll('p, div, li, tr, blockquote, table, ul, ol, h1, h2, h3, h4, h5, h6')
       .forEach((block) => block.appendChild(document.createTextNode('\n')));
     return (tmp.textContent || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function decodeTitle(text) {
+    if (!/%[0-9a-f]{2}/i.test(text)) return text;
+    try {
+      return decodeURIComponent(text) || text;
+    } catch {
+      return text;
+    }
   }
 
   function readForum(doc, baseUrl) {
@@ -288,7 +298,7 @@
 
     threadRows.forEach((tr) => {
       const link = tr.querySelector('th.new a.s.xst') || tr.querySelector('a.s.xst') || tr.querySelector('th a');
-      const title = textOf(link);
+      const title = decodeTitle(textOf(link));
       if (!title) return;
 
       const byCells = tr.querySelectorAll('td.by');
