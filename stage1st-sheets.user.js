@@ -351,15 +351,28 @@
       });
     };
 
-    doc.querySelectorAll('.bm_c dl').forEach((block) => {
-      const link = block.querySelector('a[href*="forum-"]');
+    const count = (label, text) => {
+      const m = text.match(new RegExp(label + '[:：]?\\s*[（(]?\\s*([\\d,]+)(?:\\s*(万|亿))?'));
+      if (!m) return '';
+      let n = Number(m[1].replace(/,/g, ''));
+      if (m[2] === '万') n *= 1e4;
+      if (m[2] === '亿') n *= 1e8;
+      return nfAgg.format(n);
+    };
+
+    doc.querySelectorAll('.bm dl, .bm_c dl').forEach((block) => {
+      const link = block.querySelector('dt a[href*="forum-"]') || block.querySelector('a[href*="forum-"]');
       if (!link) return;
-      const info = textOf(block.querySelector('dd')) || textOf(block);
-      const pick = (label) => {
-        const m = info.match(new RegExp(label + '[:：]\\s*([\\d,]+)'));
-        return m ? m[1] : '';
-      };
-      add(link, [pick('主题'), pick('帖数'), pick('今日')]);
+      const info = [...block.querySelectorAll('dt, dd')].map(textOf).join(' ');
+      const postsSpan = block.querySelector('dd span[title]');
+      const posts = postsSpan && /^\d+$/.test(postsSpan.getAttribute('title'))
+        ? nfAgg.format(Number(postsSpan.getAttribute('title')))
+        : count('帖数', info);
+      const todayText = textOf(block.querySelector('dt em[title="今日"]'));
+      const today = /\d/.test(todayText)
+        ? nfAgg.format(Number(todayText.replace(/[^\d]/g, '')))
+        : count('今日', info);
+      add(link, [count('主题', info), posts, today]);
     });
 
     if (!rows.length) {
