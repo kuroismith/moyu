@@ -718,7 +718,12 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
 .s1s-reply-cell .s1s-reply-hint { display: block; padding: 0 6px; color: #8a8886; font-style: italic; overflow: hidden; text-overflow: ellipsis; }
 .s1s-reply-cell.s1s-reply-draft { color: #1f1f1f; }
 .s1s-cell.s1s-editing { box-shadow: inset 0 0 0 2px #107c41 !important; background: #fff; }
-.s1s-reply-input { display: block; width: 100%; min-height: 22px; margin: 0; padding: 0 5px; border: 0; outline: 0; resize: none; background: #fff; color: #1f1f1f; font: 12.5px/20px 'Segoe UI', 'Microsoft YaHei', sans-serif; white-space: pre-wrap; overflow: hidden; }
+.s1s-reply-box { display: flex; align-items: flex-end; }
+.s1s-reply-input { flex: 1 1 auto; min-width: 0; display: block; min-height: 22px; margin: 0; padding: 0 5px; border: 0; outline: 0; resize: none; background: #fff; color: #1f1f1f; font: 12.5px/20px 'Segoe UI', 'Microsoft YaHei', sans-serif; white-space: pre-wrap; overflow: hidden; }
+.s1s-reply-send { flex: 0 0 auto; height: 19px; margin: 0 2px 2px 0; padding: 0 5px; border: 1px solid #c8c6c4; border-radius: 3px; background: #f3f2f1; color: #107c41; font: 11px/1 'Segoe UI', 'Microsoft YaHei', sans-serif; cursor: pointer; }
+.s1s-reply-send:hover:not(:disabled) { background: #e6f4ea; border-color: #107c41; }
+.s1s-reply-send:active:not(:disabled) { background: #d7ecdd; }
+.s1s-reply-send:disabled { opacity: .45; cursor: default; }
 .s1s-reply-cell.s1s-reply-sending .s1s-reply-input { color: #8a8886; }
 .s1s-scroll::-webkit-scrollbar { width: 14px; height: 14px; }
 .s1s-scroll::-webkit-scrollbar-thumb { background: #c8c6c4; border: 3px solid #fff; border-radius: 8px; }
@@ -1569,9 +1574,19 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
     textarea.rows = 1;
     textarea.spellcheck = false;
     textarea.value = initial ? initial : draft;
-    td.replaceChildren(textarea);
+    const send = el('button', 's1s-reply-send', '发送');
+    send.type = 'button';
+    send.setAttribute('aria-label', '发送回复');
+    send.title = '发表（Ctrl+Enter / ⌘+Enter）';
+    send.addEventListener('click', (e) => {
+      e.preventDefault();
+      submitReply();
+    });
+    const box = el('div', 's1s-reply-box');
+    box.append(textarea, send);
+    td.replaceChildren(box);
     td.classList.add('s1s-editing');
-    state.reply = { sheetId: sheet.id, rowIndex, td, textarea, sending: false };
+    state.reply = { sheetId: sheet.id, rowIndex, td, textarea, button: send, sending: false };
     if (textarea.value) state.drafts.set(sheet.id, textarea.value);
     growReplyBox(textarea);
     textarea.addEventListener('input', onReplyInput);
@@ -1644,6 +1659,7 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
 
     reply.sending = true;
     reply.textarea.readOnly = true;
+    reply.button.disabled = true;
     reply.td.classList.add('s1s-reply-sending');
     setBaseStatus('正在发表…');
 
@@ -1653,6 +1669,7 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
     } catch (error) {
       reply.sending = false;
       reply.textarea.readOnly = false;
+      reply.button.disabled = false;
       reply.td.classList.remove('s1s-reply-sending');
       setBaseStatus('就绪');
       flashStatus('回复失败：' + (error && error.message ? error.message : '网络错误'), 5000);
@@ -1774,7 +1791,7 @@ html, body { margin: 0 !important; padding: 0 !important; height: 100% !importan
 
   function onGridMouseDown(e) {
     if (e.button !== 0) return;
-    if (e.target && e.target.closest && e.target.closest('textarea, input')) return;
+    if (e.target && e.target.closest && e.target.closest('textarea, input, button, .s1s-inline-img')) return;
     const pos = cellFromEvent(e);
     if (!pos) return;
     if (state.reply) {
